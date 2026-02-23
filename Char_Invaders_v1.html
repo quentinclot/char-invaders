@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Alphabet Defender - Full Mastery</title>
+    <style>
+        :root { --neon-blue: #00f3ff; --neon-pink: #ff00ff; --neon-green: #39ff14; --neon-yellow: #f4ff00; }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; margin: 0; padding: 0; }
+        html, body { height: 100%; width: 100%; overflow: hidden; background: #02020a; color: white; font-family: 'Segoe UI', sans-serif; position: fixed; }
+        body { display: flex; flex-direction: column; }
+
+        #header { height: 55px; display: flex; justify-content: space-between; align-items: center; padding: 0 15px; background: rgba(0, 0, 0, 0.9); border-bottom: 2px solid #1a1a3a; z-index: 10; }
+        .stats-group { display: flex; flex-direction: column; }
+        .label { font-size: 0.6rem; color: #555; text-transform: uppercase; }
+        .val { font-size: 1rem; font-weight: bold; color: var(--neon-blue); }
+
+        #game-container { position: relative; flex-grow: 1; width: 100%; overflow: hidden; }
+        canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; z-index: 1; }
+        
+        #ui-msg { position: absolute; top: 10px; right: 10px; text-align: right; font-size: 0.7rem; color: var(--neon-yellow); font-family: monospace; z-index: 20; }
+        #rank-up-alert { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%); font-size: 3rem; font-weight: bold; color: var(--neon-yellow); text-shadow: 0 0 20px var(--neon-yellow); opacity: 0; pointer-events: none; z-index: 50; transition: opacity 0.3s; }
+
+        .overlay { position: absolute; inset: 0; background: #020210; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; padding: 20px; }
+        .lang-card { background: #0a0a1a; border: 1px solid #1a1a3a; border-radius: 12px; padding: 12px; margin: 6px; width: 100%; max-width: 300px; cursor: pointer; }
+        
+        #mastery-ui { display:none; flex-direction: column; align-items: center; width: 100%; max-width: 380px; background: rgba(10,10,30,0.95); padding: 15px; border-radius: 15px; border: 1px solid var(--neon-blue); }
+        #mastery-container { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; margin: 15px 0; max-height: 250px; overflow-y: auto; width: 100%; padding: 5px; background: #000; border-radius: 5px; }
+        .char-tile { height: 35px; border: 1px solid #1a1a1a; border-radius: 3px; display: flex; align-items: center; justify-content: center; font-size: 0.8rem; color: #222; }
+        .char-tile.unlocked { border-color: var(--neon-blue); color: var(--neon-blue); background: rgba(0, 243, 255, 0.05); }
+        .char-tile.locked::after { content: '×'; opacity: 0.3; }
+
+        button { background: transparent; color: white; border: 1px solid var(--neon-pink); padding: 12px 25px; border-radius: 5px; cursor: pointer; font-weight: bold; text-transform: uppercase; margin-top: 10px; }
+
+        #controls-area { height: 160px; background: #000; display: flex; flex-direction: column; gap: 5px; border-top: 2px solid #1a1a3a; flex-shrink: 0; padding-top: 5px; z-index: 10; }
+        .belt-container { position: relative; height: 75px; width: 100%; overflow: hidden; background: #050505; }
+        .ammo-slot { position: absolute; width: 60px; height: 60px; background: rgba(26, 26, 46, 0.9); border: 2px solid var(--neon-blue); border-radius: 8px; display: flex; top: 7px; align-items: center; justify-content: center; font-size: 1.1rem; font-weight: bold; color: var(--neon-blue); z-index: 5; }
+    </style>
+</head>
+<body>
+
+    <div id="header">
+        <div class="stats-group"><span class="label">Score</span><span id="score-val" class="val">0</span></div>
+        <div class="stats-group" style="align-items: center;"><span class="label" id="lang-name">Core System</span><span id="rank-val" class="val" style="color:var(--neon-yellow)">-</span></div>
+        <div class="stats-group" style="align-items: flex-end;"><span class="label">Exp to Unlock</span><span id="xp-val" class="val">0 / 500</span></div>
+    </div>
+
+    <div id="game-container">
+        <div id="ui-msg">SYNC: 60s</div>
+        <div id="rank-up-alert">RANK UP!</div>
+        
+        <div id="main-menu" class="overlay">
+            <h2 style="color:var(--neon-blue); margin-bottom: 10px; letter-spacing: 2px;">ALPHABET DEFENDER</h2>
+            <div id="lang-list" style="width: 100%; display: flex; flex-direction: column; align-items: center;"></div>
+            
+            <div id="mastery-ui">
+                <span class="label" style="color:var(--neon-blue)">Character Mastery Board</span>
+                <div id="mastery-container"></div>
+                <button id="start-btn">Start Mission</button>
+            </div>
+        </div>
+
+        <div id="game-over-screen" class="overlay" style="display:none">
+            <h1 style="color:var(--neon-pink)">CORE BREACHED</h1>
+            <button onpointerdown="location.reload()" style="margin-top:20px;">SYSTEM REBOOT</button>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <div id="controls-area">
+        <div class="belt-container" id="container-top"></div>
+        <div class="belt-container" id="container-bottom"></div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas'), ctx = canvas.getContext('2d');
+        
+        // Full Datasets
+        const hiraData = [
+            {q:'あ',a:'a'},{q:'い',a:'i'},{q:'う',a:'u'},{q:'え',a:'e'},{q:'お',a:'o'},{q:'か',a:'ka'},{q:'き',a:'ki'},{q:'く',a:'ku'},{q:'け',a:'ke'},{q:'こ',a:'ko'},{q:'さ',a:'sa'},{q:'し',a:'shi'},{q:'す',a:'su'},{q:'せ',a:'se'},{q:'そ',a:'so'},{q:'た',a:'ta'},{q:'ち',a:'chi'},{q:'つ',a:'tsu'},{q:'て',a:'te'},{q:'と',a:'to'},{q:'な',a:'na'},{q:'に',a:'ni'},{q:'ぬ',a:'nu'},{q:'ね',a:'ne'},{q:'の',a:'no'},{q:'は',a:'ha'},{q:'ひ',a:'hi'},{q:'ふ',a:'fu'},{q:'へ',a:'he'},{q:'ほ',a:'ho'},{q:'ま',a:'ma'},{q:'み',a:'mi'},{q:'む',a:'mu'},{q:'め',a:'me'},{q:'も',a:'mo'},{q:'や',a:'ya'},{q:'ゆ',a:'yu'},{q:'よ',a:'yo'},{q:'ら',a:'ra'},{q:'り',a:'ri'},{q:'る',a:'ru'},{q:'れ',a:'re'},{q:'ろ',a:'ro'},{q:'わ',a:'wa'},{q:'を',a:'wo'},{q:'ん',a:'n'},
+            {q:'が',a:'ga'},{q:'ぎ',a:'gi'},{q:'ぐ',a:'gu'},{q:'げ',a:'ge'},{q:'ご',a:'go'},{q:'ざ',a:'za'},{q:'じ',a:'ji'},{q:'ず',a:'zu'},{q:'ぜ',a:'ze'},{q:'ぞ',a:'zo'},{q:'だ',a:'da'},{q:'ぢ',a:'ji'},{q:'づ',a:'zu'},{q:'で',a:'de'},{q:'ど',a:'do'},{q:'ば',a:'ba'},{q:'び',a:'bi'},{q:'ぶ',a:'bu'},{q:'べ',a:'be'},{q:'ぼ',a:'bo'},{q:'ぱ',a:'pa'},{q:'ぴ',a:'pi'},{q:'ぷ',a:'pu'},{q:'ぺ',a:'pe'},{q:'ぽ',a:'po'}
+        ];
+        const kataData = hiraData.map(h => ({q: String.fromCharCode(h.q.charCodeAt(0) + 96), a: h.a}));
+        const hangulData = [
+            {q:'ㄱ',a:'g'},{q:'ㄴ',a:'n'},{q:'ㄷ',a:'d'},{q:'ㄹ',a:'r'},{q:'ㅁ',a:'m'},{q:'ㅂ',a:'b'},{q:'ㅅ',a:'s'},{q:'ㅇ',a:'ng'},{q:'ㅈ',a:'j'},{q:'ㅊ',a:'ch'},{q:'ㅋ',a:'k'},{q:'ㅌ',a:'t'},{q:'ㅍ',a:'p'},{q:'ㅎ',a:'h'},{q:'ㄲ',a:'kk'},{q:'ㄸ',a:'tt'},{q:'ㅃ',a:'pp'},{q:'ㅆ',a:'ss'},{q:'ㅉ',a:'jj'},
+            {q:'ㅏ',a:'a'},{q:'ㅑ',a:'ya'},{q:'ㅓ',a:'eo'},{q:'ㅕ',a:'yeo'},{q:'ㅗ',a:'o'},{q:'ㅛ',a:'yo'},{q:'ㅜ',a:'u'},{q:'ㅠ',a:'yu'},{q:'ㅡ',a:'eu'},{q:'ㅣ',a:'i'},{q:'ㅐ',a:'ae'},{q:'ㅒ',a:'yae'},{q:'ㅔ',a:'e'},{q:'ㅖ',a:'ye'},{q:'ㅘ',a:'wa'},{q:'ㅙ',a:'wae'},{q:'ㅚ',a:'oe'},{q:'ㅝ',a:'wo'},{q:'ㅞ',a:'we'},{q:'ㅟ',a:'wi'},{q:'ㅢ',a:'ui'}
+        ];
+
+        const languages = { hiragana: { name: 'Hiragana', chars: hiraData }, katakana: { name: 'Katakana', chars: kataData }, hangul: { name: 'Hangul', chars: hangulData } };
+
+        let progression = JSON.parse(localStorage.getItem('alphabet_defender_save')) || { hiragana: { level: 1, xp: 0 }, katakana: { level: 1, xp: 0 }, hangul: { level: 1, xp: 0 } };
+        let gameRunning = false, selectedKey = null, score = 0, timeScale = 1.0;
+        let aliens = [], bullets = [], ammoItems = [], magazine = [null, null, null];
+        let lastSpawnTime = 0, lastAmmoSpawn = 0, activePool = [], oldPool = [], cycleStartTime = 0;
+        const CYCLE_DURATION = 60000, GRACE_PERIOD = 15000;
+
+        let audioCtx;
+        function playSfx(type) {
+            if(!audioCtx) return;
+            const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+            if(type === 'shot') {
+                osc.type = 'sine'; osc.frequency.setValueAtTime(900, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(300, audioCtx.currentTime + 0.1);
+                g.gain.setValueAtTime(0.08, audioCtx.currentTime);
+                g.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+            } else if(type === 'rank') {
+                osc.type = 'triangle'; osc.frequency.setValueAtTime(261.63, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(523.25, audioCtx.currentTime + 0.5);
+                g.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            } else {
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(100, audioCtx.currentTime);
+                osc.frequency.linearRampToValueAtTime(20, audioCtx.currentTime + 0.3);
+                g.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            }
+            osc.connect(g); g.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.5);
+        }
+
+        function resize() { const c = document.getElementById('game-container'); canvas.width = c.clientWidth; canvas.height = c.clientHeight; }
+        window.addEventListener('resize', resize);
+
+        function triggerRankUp() {
+            const d = progression[selectedKey]; d.xp -= d.level * 500; d.level++;
+            playSfx('rank');
+            const alert = document.getElementById('rank-up-alert'); alert.style.opacity = '1';
+            timeScale = 0.3; setTimeout(() => { alert.style.opacity = '0'; timeScale = 1.0; }, 2000);
+        }
+
+        function updatePool() {
+            const lang = languages[selectedKey];
+            const unlocked = lang.chars.slice(0, Math.min(progression[selectedKey].level * 3 + 4, lang.chars.length));
+            oldPool = [...activePool];
+            activePool = [...unlocked].sort(() => 0.5 - Math.random()).slice(0, 7);
+            cycleStartTime = Date.now();
+        }
+
+        function gameLoop(time) {
+            if (!gameRunning) return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const elapsed = Date.now() - cycleStartTime;
+            const remaining = Math.max(0, Math.ceil((CYCLE_DURATION - elapsed) / 1000));
+            document.getElementById('ui-msg').innerHTML = `SYNC: ${remaining}s${elapsed < GRACE_PERIOD ? '<br><span style="color:var(--neon-pink)">LOCK-ON</span>' : ''}`;
+            if (elapsed >= CYCLE_DURATION) updatePool();
+
+            if (time - lastAmmoSpawn > 1400 / timeScale) {
+                const needs = aliens.map(a => a.stages[0].a);
+                let pool = (elapsed < GRACE_PERIOD) ? [...activePool, ...oldPool] : activePool;
+                pool = pool.filter((v,i,a)=>a.findIndex(t=>(t.a===v.a))===i);
+                let char = needs.length > 0 ? (pool.find(p => p.a === needs[0]) || pool[0]) : pool[Math.floor(Math.random()*pool.length)];
+                if (char) {
+                    const isTop = Math.random() > 0.5;
+                    const dom = document.createElement('div');
+                    dom.className = 'ammo-slot'; dom.innerText = char.a;
+                    document.getElementById(isTop ? 'container-top' : 'container-bottom').appendChild(dom);
+                    ammoItems.push({ dom, x: isTop ? canvas.width : -70, speed: (isTop ? -2.1 : 2.1), answer: char.a });
+                }
+                lastAmmoSpawn = time;
+            }
+
+            ammoItems.forEach((item, i) => {
+                item.x += item.speed * timeScale; item.dom.style.transform = `translateX(${item.x}px)`;
+                if (item.x < -100 || item.x > canvas.width + 100) { item.dom.remove(); ammoItems.splice(i, 1); }
+                item.dom.onpointerdown = () => {
+                    const slot = magazine.indexOf(null);
+                    if(slot !== -1) { magazine[slot] = item.answer; item.dom.remove(); ammoItems.splice(i, 1); }
+                };
+            });
+
+            const cx = canvas.width / 2, cy = canvas.height - 45;
+            ctx.fillStyle = "#0a0a25"; ctx.strokeStyle = "#00f3ff"; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.roundRect(cx-55, cy, 110, 40, 10); ctx.fill(); ctx.stroke();
+            magazine.forEach((ammo, i) => {
+                const sx = cx - 46 + (i * 32);
+                ctx.fillStyle = ammo ? "#ff00ff" : "#02020a";
+                ctx.beginPath(); ctx.roundRect(sx, cy+8, 26, 26, 5); ctx.fill();
+                if(ammo) {
+                    ctx.fillStyle = "white"; ctx.font = "bold 13px monospace"; ctx.textAlign="center"; ctx.fillText(ammo, sx+13, cy+25);
+                    const target = aliens.find(a => a.stages[0].a === ammo);
+                    if(target) { bullets.push({ x: cx, y: cy, targetAlien: target }); magazine[i] = null; playSfx('shot'); }
+                }
+            });
+            ctx.fillStyle = "#00f3ff"; ctx.fillRect(cx-12, cy-25, 24, 25);
+
+            if (time - lastSpawnTime > 3800 / timeScale && aliens.length < 5) {
+                const count = Math.floor(Math.random() * Math.min(1 + Math.floor(progression[selectedKey].level / 2), 4)) + 1;
+                const stages = Array.from({length: count}, () => activePool[Math.floor(Math.random()*activePool.length)]);
+                aliens.push({ x: Math.random()*(canvas.width-80)+40, y: -50, stages: stages.map(s => ({q: s.q, a: s.a})), speed: 0.45 * timeScale });
+                lastSpawnTime = time;
+            }
+
+            aliens.forEach(a => {
+                a.y += a.speed;
+                a.stages.forEach((s, i) => {
+                    let sy = a.y - (i * 45);
+                    ctx.fillStyle = i === 0 ? "rgba(255, 0, 68, 0.9)" : "rgba(50, 0, 20, 0.6)";
+                    ctx.beginPath(); ctx.roundRect(a.x-22, sy-20, 44, 40, 4); ctx.fill();
+                    ctx.fillStyle = i === 0 ? "white" : "#444"; ctx.font = "20px Arial"; ctx.textAlign="center"; ctx.fillText(s.q, a.x, sy+8);
+                });
+                if(a.y > canvas.height) { gameRunning = false; document.getElementById('game-over-screen').style.display='flex'; }
+            });
+
+            bullets.forEach((b, i) => {
+                let ang = Math.atan2(b.targetAlien.y - b.y, b.targetAlien.x - b.x);
+                b.x += Math.cos(ang) * 25 * timeScale; b.y += Math.sin(ang) * 25 * timeScale;
+                if(Math.hypot(b.x-b.targetAlien.x, b.y-b.targetAlien.y) < 20) {
+                    b.targetAlien.stages.shift(); bullets.splice(i, 1);
+                    score += 50; progression[selectedKey].xp += 50;
+                    if(progression[selectedKey].xp >= progression[selectedKey].level * 500) triggerRankUp();
+                    updateStatsDisplay();
+                    if(b.targetAlien.stages.length === 0) { aliens.splice(aliens.indexOf(b.targetAlien), 1); playSfx('explosion'); }
+                    localStorage.setItem('alphabet_defender_save', JSON.stringify(progression));
+                }
+                ctx.fillStyle = "var(--neon-green)"; ctx.beginPath(); ctx.arc(b.x, b.y, 6, 0, 7); ctx.fill();
+            });
+            requestAnimationFrame(gameLoop);
+        }
+
+        function updateStatsDisplay() {
+            let d = progression[selectedKey]; document.getElementById('score-val').innerText = score;
+            document.getElementById('rank-val').innerText = 'Rank ' + d.level;
+            document.getElementById('xp-val').innerText = `${d.xp} / ${d.level * 500}`;
+        }
+
+        function showMastery(key) {
+            selectedKey = key; const lang = languages[key]; const d = progression[key];
+            document.getElementById('mastery-ui').style.display = 'flex';
+            const cont = document.getElementById('mastery-container'); cont.innerHTML = '';
+            const unlockedCount = Math.min(d.level * 3 + 4, lang.chars.length);
+            lang.chars.forEach((c, i) => {
+                const tile = document.createElement('div');
+                tile.className = `char-tile ${i < unlockedCount ? 'unlocked' : 'locked'}`;
+                tile.innerText = i < unlockedCount ? c.q : ''; cont.appendChild(tile);
+            });
+            renderMenu();
+        }
+
+        function renderMenu() {
+            const list = document.getElementById('lang-list'); list.innerHTML = '';
+            Object.keys(languages).forEach(key => {
+                const d = progression[key]; const card = document.createElement('div'); card.className = 'lang-card';
+                if(selectedKey === key) card.style.borderColor = 'var(--neon-pink)';
+                card.innerHTML = `<div style="display:flex; justify-content:space-between"><span>${languages[key].name}</span><span>Rank ${d.level}</span></div>
+                <div style="background:#000; height:4px; margin-top:8px;"><div style="width:${(d.xp/(d.level*500))*100}%; background:var(--neon-blue); height:100%;"></div></div>`;
+                card.onpointerdown = () => showMastery(key); list.appendChild(card);
+            });
+        }
+
+        document.getElementById('start-btn').onpointerdown = () => {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            updatePool(); resize(); updateStatsDisplay();
+            document.getElementById('main-menu').style.display = 'none';
+            gameRunning = true; requestAnimationFrame(gameLoop);
+        };
+        renderMenu(); resize();
+    </script>
+</body>
+</html>
